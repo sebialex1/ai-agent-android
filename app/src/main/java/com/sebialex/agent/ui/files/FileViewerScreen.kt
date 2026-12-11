@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sebialex.agent.R
 import com.sebialex.agent.data.workspace.Workspace
+import com.sebialex.agent.domain.tools.DocumentTools
 import com.sebialex.agent.domain.markdown.DiffLine
 import com.sebialex.agent.domain.markdown.DiffType
 import com.sebialex.agent.domain.markdown.LineDiff
@@ -82,13 +83,16 @@ fun FileViewerScreen(
     val scope = rememberCoroutineScope()
     val name = path.substringAfterLast('/')
     val isMarkdown = name.endsWith(".md", ignoreCase = true) || name.endsWith(".markdown", ignoreCase = true)
+    // Word/PowerPoint/Excel/PDF/OpenDocument/RTF are opened as their extracted text, rendered like
+    // a document — their bytes are a ZIP, never shown as "plain text".
+    val isDocument = DocumentTools.handles(name)
     val kind = remember(name) { FileKind.of(name) }
     var file by remember { mutableStateOf<java.io.File?>(null) }
     var size by remember { mutableStateOf<Long?>(null) }
     var content by remember { mutableStateOf<String?>(null) }
     var base by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var mode by rememberSaveable { mutableStateOf(if (isMarkdown) ViewMode.RENDERED else ViewMode.RAW) }
+    var mode by rememberSaveable { mutableStateOf(if (isMarkdown || isDocument) ViewMode.RENDERED else ViewMode.RAW) }
     var draft by remember { mutableStateOf("") }
 
     LaunchedEffect(path, baseSnapshot) {
@@ -103,6 +107,12 @@ fun FileViewerScreen(
                     .onSuccess { content = it }
                     .onFailure { error = it.message }
                 base = baseSnapshot?.let { workspace.snapshot(it) }
+            } else if (kind == FileKind.DOCUMENT) {
+                val f = file
+                if (f == null) error = "$path: no such file"
+                else runCatching { DocumentTools.extractText(f) }
+                    .onSuccess { content = it }
+                    .onFailure { error = it.message ?: "could not read this document" }
             } else if (file == null) {
                 error = "$path: no such file"
             }
@@ -131,7 +141,7 @@ fun FileViewerScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (mode == ViewMode.EDIT) {
-                QuietIconButton(R.drawable.ic_close, "Discard changes", onClick = { mode = if (isMarkdown) ViewMode.RENDERED else ViewMode.RAW })
+                QuietIconButton(R.drawable.ic_close, "Discard changes", onClick = { mode = if (isMarkdown || isDocument) ViewMode.RENDERED else ViewMode.RAW })
             } else {
                 QuietIconButton(R.drawable.ic_back, "Back", onClick = onBack, size = if (compact) 40.dp else 44.dp, iconSize = if (compact) 18.dp else 22.dp)
             }
@@ -174,24 +184,26 @@ fun FileViewerScreen(
             if (mode == ViewMode.EDIT) {
                 QuietIconButton(R.drawable.ic_check, "Save", onClick = {
                     save(draft)
-                    mode = if (isMarkdown) ViewMode.RENDERED else ViewMode.RAW
+                    mode = if (isMarkdown || isDocument) ViewMode.RENDERED else ViewMode.RAW
                 })
             } else if (content != null) {
-                if (base != null) {
+                if (base != null && !isDocument) {
                     QuietIconButton(
                         R.drawable.ic_diff, "Changes",
                         onClick = { mode = if (mode == ViewMode.DIFF) ViewMode.RENDERED else ViewMode.DIFF },
                         tint = if (mode == ViewMode.DIFF) Palette.IconActive else Palette.IconMuted,
                     )
                 }
-                if (isMarkdown) {
+                if (isMarkdown || isDocument) {
                     QuietIconButton(
                         R.drawable.ic_code, "Raw",
                         onClick = { mode = if (mode == ViewMode.RAW) ViewMode.RENDERED else ViewMode.RAW },
                         tint = if (mode == ViewMode.RAW) Palette.IconActive else Palette.IconMuted,
                     )
                 }
-                QuietIconButton(R.drawable.ic_edit, "Edit", onClick = { draft = content ?: ""; mode = ViewMode.EDIT }, tint = Palette.IconMuted)
+                if (!isDocument) {
+                    QuietIconButton(R.drawable.ic_edit, "Edit", onClick = { draft = content ?: ""; mode = ViewMode.EDIT }, tint = Palette.IconMuted)
+                }
             }
             }
         }
@@ -232,7 +244,15 @@ fun FileViewerScreen(
                     modifier = Modifier.weight(1f),
                 ) { m ->
                     when (m) {
-                        ViewMode.RENDERED -> RenderedMarkdown(text, onToggleTask = { line -> save(MarkdownParser.toggleTask(text, line)) })
+                        // A document's extraction is read-only: task toggles never write back.
+                        ViewMode.RENDERED -> RenderedMarkdown(
+                            text,
+                            onToggleTask = if (isDocument) {
+                                {}
+                            } else {
+                                { line -> save(MarkdownParser.toggleTask(text, line)) }
+                            },
+                        )
                         ViewMode.RAW -> RawText(text)
                         ViewMode.DIFF -> DiffView(base ?: "", text)
                         ViewMode.EDIT -> Editor(draft, onChange = { draft = it })

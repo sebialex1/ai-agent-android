@@ -34,17 +34,20 @@ import java.io.File
 
 /** What the file viewer shows for a file, picked by extension. Anything unknown is text. */
 internal enum class FileKind {
-    IMAGE, VIDEO, AUDIO, TEXT;
+    IMAGE, VIDEO, AUDIO, DOCUMENT, TEXT;
 
     companion object {
         private val IMAGES = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
         private val VIDEOS = setOf("mp4", "webm", "mkv", "mov", "m4v")
         private val AUDIO_FILES = setOf("mp3", "ogg", "wav", "m4a")
+        // Office and PDF documents: opened as extracted text (DocumentTools), never as raw bytes.
+        private val DOCUMENTS = setOf("docx", "pptx", "xlsx", "odt", "odp", "ods", "pdf", "rtf")
 
         fun of(name: String): FileKind = when (name.substringAfterLast('.', "").lowercase()) {
             in IMAGES -> IMAGE
             in VIDEOS -> VIDEO
             in AUDIO_FILES -> AUDIO
+            in DOCUMENTS -> DOCUMENT
             else -> TEXT
         }
     }
@@ -58,6 +61,12 @@ internal fun typeLabel(name: String, kind: FileKind): String {
         kind == FileKind.VIDEO -> "${ext.uppercase()} video"
         kind == FileKind.AUDIO -> "${ext.uppercase()} audio"
         ext == "md" || ext == "markdown" -> "Markdown"
+        ext == "docx" -> "Word document"
+        ext == "pptx" -> "PowerPoint deck"
+        ext == "xlsx" -> "Excel workbook"
+        ext == "pdf" -> "PDF document"
+        ext == "rtf" -> "Rich text"
+        ext in setOf("odt", "odp", "ods") -> "OpenDocument"
         ext == "txt" || ext.isEmpty() -> "Text"
         else -> "${ext.uppercase()} file"
     }

@@ -47,6 +47,20 @@ internal object DocumentTools {
 
     // ---------------------------------------------------------------- extract
 
+    /** The plain extracted text of a supported document: no tool header, truncated at [MAX_CHARS]. */
+    fun extractText(file: File): String {
+        val text = when (file.extension.lowercase()) {
+            "pdf" -> pdfText(file)
+            "docx" -> docxText(file)
+            "pptx" -> pptxText(file)
+            "xlsx" -> xlsxText(file)
+            "rtf" -> rtfText(file)
+            else -> odfText(file)
+        }.trim()
+        return if (text.length <= MAX_CHARS) text
+        else text.substring(0, MAX_CHARS) + "\n[text truncated at " + MAX_CHARS + " characters]"
+    }
+
     /** Human-readable extracted text of a supported document, prefixed with what it is. */
     fun extract(file: File): String {
         val ext = file.extension.lowercase()
@@ -58,18 +72,10 @@ internal object DocumentTools {
             "rtf" -> "Rich text (.rtf)"
             else -> "OpenDocument (.$ext)"
         }
-        val text = when (ext) {
-            "pdf" -> pdfText(file)
-            "docx" -> docxText(file)
-            "pptx" -> pptxText(file)
-            "xlsx" -> xlsxText(file)
-            "rtf" -> rtfText(file)
-            else -> odfText(file)
-        }.trim()
+        val text = extractText(file)
         return buildString {
             append(label).append(" (").append(file.length()).append(" bytes) — extracted text:\n")
-            if (text.isEmpty()) append("(no text content)") else if (text.length <= MAX_CHARS) append(text)
-            else append(text, 0, MAX_CHARS).append("\n[text truncated at ").append(MAX_CHARS).append(" characters]")
+            if (text.isEmpty()) append("(no text content)") else append(text)
         }
     }
 

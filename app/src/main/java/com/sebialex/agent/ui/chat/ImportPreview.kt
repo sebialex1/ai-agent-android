@@ -315,7 +315,7 @@ internal fun fileIcon(kind: FileKind): Int = when (kind) {
     FileKind.IMAGE -> R.drawable.ic_image
     FileKind.VIDEO -> R.drawable.ic_play
     FileKind.AUDIO -> R.drawable.ic_audio
-    FileKind.TEXT -> R.drawable.ic_file
+    FileKind.DOCUMENT, FileKind.TEXT -> R.drawable.ic_file
 }
 
 private fun formatDuration(ms: Long): String {
