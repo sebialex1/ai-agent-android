@@ -217,14 +217,23 @@ class GeminiOmniVideo(
  * generate_video's backend: the Google Gemini provider the user added, with its own key. No
  * silent fallback — without a Gemini provider and key the tool fails with a readable reason.
  */
-class RoutedVideoGenerator(private val settings: SecureSettings) : VideoGenerator {
+class RoutedVideoGenerator(
+    private val settings: SecureSettings,
+    /** Overridable so tests can inject fakes for both back ends. */
+    private val pollinations: () -> VideoGenerator = {
+        PollinationsVideo(settings, PollinationsVideo.DEFAULT_MODEL)
+    },
+) : VideoGenerator {
     override suspend fun generate(prompt: String, aspectRatio: String?, seconds: Int?, resolution: String?): GeneratedVideo {
+        // A Gemini provider the user added stays first: it was chosen deliberately. Pollinations
+        // (its own key, optional in Settings) is the fallback so video has a second, cheaper road.
         val provider = settings.customProviders().firstOrNull {
             com.sebialex.agent.data.llm.ProviderMetadata.isGeminiHost(it.baseUrl)
-        } ?: throw IOException(
-            "Video generation needs a Google Gemini provider. Add one in Settings > Models > Add provider (Google Gemini) with an API key.",
-        )
-        val ring = CustomProviders.keyRing(provider.id)
-        return GeminiOmniVideo(apiKey = { settings.activeKey(ring) }).generate(prompt, aspectRatio, seconds, resolution)
+        }
+        if (provider != null) {
+            val ring = CustomProviders.keyRing(provider.id)
+            return GeminiOmniVideo(apiKey = { settings.activeKey(ring) }).generate(prompt, aspectRatio, seconds, resolution)
+        }
+        return pollinations().generate(prompt, aspectRatio, seconds, resolution)
     }
 }
